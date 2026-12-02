@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="ko"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Class Live Hub</title>
+<link href="https://fonts.googleapis.com/css2?family=Jua&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+:root{--v:#5b3fb0;--p:#f08a9b;--y:#f6b842;--m:#5cc8aa;--t:#2b2550}
+*{box-sizing:border-box}body{margin:0;font:16px/1.5 Jua,system-ui,sans-serif;color:var(--t);min-height:100vh;
+background:linear-gradient(135deg,#ffe3ea,#fff1cf 45%,#e4dcff)}
+main{max-width:980px;margin:auto;padding:16px;display:grid;gap:14px}
+.g{background:#ffffffb8;backdrop-filter:blur(10px);border-radius:18px;padding:16px;box-shadow:0 6px 24px #5b3fb022}
+h1,h2{margin:0 0 8px}h2{font-size:18px}input,button{font:inherit;padding:9px 12px;border-radius:12px;border:2px solid #d9d2f3}
+button{background:var(--v);color:#fff;border:0;cursor:pointer}button.s{background:#fff;color:var(--v);border:2px solid var(--v)}
+button:disabled{opacity:.4}.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.row>input{flex:1;min-width:120px}
+.bar{height:26px;border-radius:13px;background:#eee8ff;margin:5px 0;position:relative;overflow:hidden}
+.bar i{display:block;height:100%;background:linear-gradient(90deg,var(--m),var(--y));transition:width .5s;border-radius:13px}
+.bar b{position:absolute;left:10px;top:2px;font-weight:400}.opts{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.opts button{padding:18px;font-size:20px}.opts button:nth-child(2){background:var(--p)}.opts button:nth-child(3){background:var(--m)}.opts button:nth-child(4){background:var(--y);color:var(--t)}
+.big{font-size:44px;color:var(--v)}.tag{background:#fff;border-radius:99px;padding:2px 10px;font-size:14px}
+.emo{display:flex;gap:6px;flex-wrap:wrap}.emo button{background:#fff;font-size:24px;padding:4px 8px;border:2px solid #d9d2f3}.emo button.on{border-color:var(--v)}
+#toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--t);color:#fff;padding:10px 18px;border-radius:99px;display:none}
+</style></head><body>
+<main id="app"></main><div id="toast"></div>
+<script>
+// ★ 본인 Supabase 값으로 바꾸세요 (publishable key만! secret key 금지)
+const SUPABASE_URL='https://YOUR-PROJECT.supabase.co', SUPABASE_KEY='YOUR_PUBLISHABLE_KEY';
+const db=supabase.createClient(SUPABASE_URL,SUPABASE_KEY);
+const $=s=>document.querySelector(s);
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const rpc=async(f,a)=>{const{data,error}=await db.rpc(f,a);if(error)throw error;return data};
+const say=m=>{const t=$('#toast');t.textContent=m;t.style.display='block';clearTimeout(say.h);say.h=setTimeout(()=>t.style.display='none',2500)};
+const act=async f=>{try{await f()}catch(e){say(e.message||'오류가 났어요')}};
+const isT=location.hash==='#teacher';
+let S=JSON.parse(localStorage.getItem('clh-t')||'null'), P=JSON.parse(sessionStorage.getItem('clh-p')||'null');
+let D={room:null,players:[],qs:[],polls:[],votes:[],slots:[],ans:[]}, off=0, emo='🦓', last={};
+const EMOS=['🦓','🐼','🦁','🐯','🐨','🐰','🐻','🦊'];
+
+(async()=>{const t0=Date.now();try{const s=await rpc('server_time');off=new Date(s)-(t0+Date.now())/2}catch{}
+ const c=(S||P||{}).code; if(c){await load();sub(c)} render();
+ setInterval(()=>{if((S||P))load()},3000); setInterval(tick,500)})();
+
+function sub(c){db.channel('hub'+c).on('postgres_changes',{event:'*',schema:'public'},()=>{clearTimeout(sub.h);sub.h=setTimeout(load,150)}).subscribe()}
+async function load(){const c=(S||P||{}).code;if(!c)return;
+ const q=t=>db.from(t).select('*').eq('code',c);
+ const[r,pl,qs,po,sl]=await Promise.all([db.from('rooms').select('*').eq('code',c).maybeSingle(),q('players'),q('questions').order('pos'),q('polls'),q('slots').order('label')]);
+ if(!r.data){S=P=null;localStorage.removeItem('clh-t');sessionStorage.removeItem('clh-p');return render()}
+ const pi=(po.data||[]).map(x=>x.id),qi=(qs.data||[]).map(x=>x.id);
+ const[vt,an]=await Promise.all([pi.length?db.from('votes').select('*').in('poll_id',pi):{data:[]},qi.length?db.from('answers').select('*').in('question_id',qi):{data:[]}]);
+ D={room:r.data,players:pl.data||[],qs:qs.data||[],polls:po.data||[],votes:vt.data||[],slots:sl.data||[],ans:an.data||[]};
+ const sig=JSON.stringify(D); if(sig!==last.sig){last.sig=sig;render()}}
+const left=()=>D.room?.ends_at?Math.max(0,Math.ceil((new Date(D.room.ends_at)-(Date.now()+off))/1000)):0;
+function tick(){const e=$('#timer');if(e)e.textContent=D.room?.status==='playing'?left()+'초':'-'}
+const rank=()=>[...D.players].sort((a,b)=>b.score-a.score);
+const bars=(arr,max)=>arr.map(([l,n])=>`<div class="bar"><i style="width:${max?n/max*100:0}%"></i><b>${esc(l)} · ${n}</b></div>`).join('');
+
+function render(){const a=$('#app');
+ if(isT){ if(!S) return a.innerHTML=`<div class="g"><h1>👩‍🏫 선생님 · Class Live Hub</h1><div class="row"><input id="ti" placeholder="수업 이름 (예: 3-2 영어 복습)"><button onclick="mk()">방 만들기</button></div></div>`; return a.innerHTML=T()}
+ if(!P) return a.innerHTML=J(); a.innerHTML=St()}
+
+window.mk=()=>act(async()=>{const r=await rpc('create_room',{p_title:$('#ti').value||'우리 반 수업'});S=r;localStorage.setItem('clh-t',JSON.stringify(r));await load();sub(r.code);render()});
+window.pickE=e=>{emo=e;document.querySelectorAll('.emo button').forEach(b=>b.classList.toggle('on',b.textContent===e))};
+window.jn=()=>act(async()=>{const r=await rpc('join_room',{p_code:$('#jc').value.trim(),p_nick:$('#jn').value,p_emoji:emo});P=r;sessionStorage.setItem('clh-p',JSON.stringify(r));await load();sub(r.code);render()});
+function J(){const c=new URLSearchParams(location.search).get('code')||'';
+ return `<div class="g"><h1>🎒 Class Live Hub</h1><p>별명만 쓰면 돼요 (실명 X)</p><div class="row"><input id="jc" placeholder="방 번호" value="${esc(c)}" inputmode="numeric"><input id="jn" maxlength="10" placeholder="별명 1~10자"></div>
+ <div class="emo" style="margin:10px 0">${EMOS.map(e=>`<button class="${e===emo?'on':''}" onclick="pickE('${e}')">${e}</button>`).join('')}</div><button onclick="jn()">들어가기</button></div>`}
+
+// ---------- 선생님 ----------
+window.addQ=()=>act(async()=>{const o=$('#qo').value.split(',').map(s=>s.trim()).filter(Boolean);
+ await rpc('add_question',{p_code:S.code,p_key:S.key,p_body:$('#qb').value,p_opts:o,p_answer:$('#qa').value.trim()});$('#qb').value=$('#qo').value=$('#qa').value='';await load()});
+window.go=(i,st)=>act(async()=>{await rpc('set_state',{p_code:S.code,p_key:S.key,p_status:st,p_cur:i,p_secs:+($('#sec')?.value||30)});await load()});
+window.addP=()=>act(async()=>{await rpc('create_poll',{p_code:S.code,p_key:S.key,p_body:$('#pb').value,p_opts:$('#po').value.split(',').map(s=>s.trim()).filter(Boolean)});$('#pb').value=$('#po').value='';await load()});
+window.addS=()=>act(async()=>{await rpc('add_slot',{p_code:S.code,p_key:S.key,p_label:$('#sl').value});$('#sl').value='';await load()});
+window.del=()=>confirm('방과 모든 기록을 지울까요?')&&act(async()=>{await rpc('delete_room',{p_code:S.code,p_key:S.key});S=null;localStorage.removeItem('clh-t');render()});
+function stat(){const n=D.ans.length,ok=D.ans.filter(x=>x.ok).length;return{n,rate:n?Math.round(ok/n*100):0,bonus:D.players.reduce((s,p)=>s+p.bonus,0)}}
+function T(){const r=D.room;if(!r)return'<div class="g">불러오는 중…</div>';const url=location.origin+location.pathname+'?code='+r.code,st=stat(),R=rank(),mx=R[0]?.score||1;
+ const blind=r.status==='playing'&&left()<=30;
+ return `<div class="g row"><div><h1>${esc(r.title)}</h1><span class="tag">${r.status}</span> <span class="tag">${D.players.length}명</span></div><div class="big">${r.code}</div>
+  <img width="110" height="110" alt="QR" src="https://api.qrserver.com/v1/create-qr-code/?size=220x220&data=${encodeURIComponent(url)}"><div style="flex:1"><small>${esc(url)}</small></div><div class="big" id="timer">-</div><button class="s" onclick="del()">방 지우기</button></div>
+ <div class="g"><h2>📝 퀴즈 만들기</h2><div class="row"><input id="qb" placeholder="문제"><input id="qo" placeholder="보기 (쉼표로 구분: he,she)"><input id="qa" placeholder="정답"><button onclick="addQ()">추가</button></div>
+  <div class="row" style="margin-top:8px">제한시간 <input id="sec" type="number" value="30" style="max-width:80px">초</div>
+  ${D.qs.map(q=>`<div class="row" style="margin-top:6px"><span class="tag">${q.pos+1}</span><b style="flex:1">${esc(q.body)}</b>${r.status==='playing'&&r.cur_q===q.pos?'<span class="tag">진행 중</span>':''}<button class="s" ${r.status==='ended'?'disabled':''} onclick="go(${q.pos},'playing')">이 문제 시작</button></div>`).join('')||'<p>문제를 추가하세요</p>'}
+  <button style="margin-top:8px" ${r.status==='ended'?'disabled':''} onclick="go(${r.cur_q},'ended')">게임 종료</button></div>
+ <div class="g"><h2>🏁 실시간 레이스 ${blind?'(마지막 30초 순위 비공개)':''}</h2>${blind?'<p>🙈 순위 비공개!</p>':bars(R.map(p=>[p.emoji+' '+p.nick+(p.streak>=3?' 🔥':''),p.score]),mx)}
+  <small>응답 ${st.n}개 · 정답률 ${st.rate}% · 열린 상자 보너스 합계 ${st.bonus}</small></div>
+ <div class="g"><h2>📊 투표</h2><div class="row"><input id="pb" placeholder="질문"><input id="po" placeholder="선택지 (쉼표)"><button onclick="addP()">만들기</button></div>
+  ${D.polls.map(p=>{const v=D.votes.filter(x=>x.poll_id===p.id);return`<h3>${esc(p.body)}</h3>`+bars(p.opts.map(o=>[o,v.filter(x=>x.choice===o).length]),v.length||1)}).join('')}</div>
+ <div class="g"><h2>📅 상담 예약</h2><div class="row"><input id="sl" placeholder="시간 (예: 12/5 14:00)"><button onclick="addS()">슬롯 추가</button></div>
+  ${D.slots.map(s=>`<div class="row"><span class="tag">${esc(s.label)}</span>${s.player_id?'✅ '+esc(D.players.find(p=>p.id===s.player_id)?.nick||'?'):'비어 있음'}</div>`).join('')}</div>`}
+
+// ---------- 학생 ----------
+window.ans=(q,c)=>act(async()=>{const r=await rpc('submit_answer',{p_player:P.player_id,p_token:P.token,p_q:q,p_choice:c});
+ sessionStorage.setItem('a'+q,JSON.stringify(r));say({correct:`정답! +${r.gain}${r.bonus?` 🎁 보너스 +${r.bonus}`:''}`,wrong:'아쉬워요 😢',closed:'시간이 끝났어요',already:'이미 답했어요'}[r.result]);render()});
+window.vt=(p,c)=>act(async()=>{await rpc('cast_vote',{p_player:P.player_id,p_token:P.token,p_poll:p,p_choice:c});say('투표 완료!');await load()});
+window.bk=id=>act(async()=>{await rpc('book_slot',{p_player:P.player_id,p_token:P.token,p_slot:id});say('예약 완료!');await load()});
+window.cn=()=>act(async()=>{await rpc('cancel_slot',{p_player:P.player_id,p_token:P.token});await load()});
+function St(){const r=D.room;if(!r)return'<div class="g">불러오는 중…</div>';const me=D.players.find(p=>p.id===P.player_id),R=rank(),pos=R.findIndex(p=>p.id===P.player_id)+1;
+ let main='';
+ if(r.status==='waiting')main='<h2>⏳ 선생님이 시작하면 문제가 나와요!</h2>';
+ else if(r.status==='ended')main=`<h2>게임 끝!</h2><div class="big">${pos}등</div><p>${me?.score}점 (보너스 ${me?.bonus})</p>`+R.slice(0,5).map((p,i)=>`<div>${i+1}. ${p.emoji} ${esc(p.nick)} — ${p.score}</div>`).join('');
+ else{const q=D.qs.find(x=>x.pos===r.cur_q),got=q&&JSON.parse(sessionStorage.getItem('a'+q.id)||'null')||(q&&D.ans.find(a=>a.player_id===P.player_id&&a.question_id===q.id));
+  main=q?`<div class="row"><b>문제 ${q.pos+1}</b><span class="tag" id="timer">-</span></div><h1>${esc(q.body)}</h1>`+(got||left()===0?'<p>다음 문제를 기다려요…</p>':`<div class="opts">${q.opts.map(o=>`<button onclick="ans('${q.id}','${esc(o)}')">${esc(o)}</button>`).join('')}</div>`):'<p>준비 중…</p>'}
+ const mine=D.slots.find(s=>s.player_id===P.player_id);
+ return `<div class="g row"><h2 style="flex:1">${me?.emoji||''} ${esc(me?.nick||'')}</h2><span class="tag">${me?.score||0}점 · ${pos||'-'}등${me?.streak>=3?' 🔥':''}</span></div><div class="g">${main}</div>
+ ${D.polls.length?`<div class="g"><h2>📊 투표</h2>${D.polls.map(p=>`<h3>${esc(p.body)}</h3><div class="row">${p.opts.map(o=>`<button class="${D.votes.find(v=>v.poll_id===p.id&&v.player_id===P.player_id)?.choice===o?'':'s'}" onclick="vt('${p.id}','${esc(o)}')">${esc(o)}</button>`).join('')}</div>`).join('')}</div>`:''}
+ ${D.slots.length?`<div class="g"><h2>📅 상담 예약 ${mine?`(내 예약: ${esc(mine.label)}) <button class="s" onclick="cn()">취소</button>`:''}</h2><div class="row">${D.slots.map(s=>`<button class="${s.player_id?'':'s'}" ${s.player_id?'disabled':''} onclick="bk('${s.id}')">${esc(s.label)}${s.player_id?' ✅':''}</button>`).join('')}</div></div>`:''}`}
+</script></body></html>
